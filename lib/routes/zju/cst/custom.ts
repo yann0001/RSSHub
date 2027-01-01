@@ -1,7 +1,9 @@
-import { Route } from '@/types';
-import got from '@/utils/got';
 import { load } from 'cheerio';
-import { parseDate } from '@/utils/parse-date';
+import pMap from 'p-map';
+
+import type { Route } from '@/types';
+import got from '@/utils/got';
+import { parseDate } from '@/utils/time';
 
 async function getPage(id) {
     const res = await got({
@@ -9,26 +11,21 @@ async function getPage(id) {
         url: `http://www.cst.zju.edu.cn/${id}/list.htm`,
     });
     const $ = load(res.data);
-    const content = $('.lm_new ul li');
+    const content = $('.col_news_list li.news');
 
-    return (
-        content &&
-        content
-            .map((index, item) => {
-                item = $(item);
+    return content.toArray().map((item) => {
+        const $item = $(item);
 
-                const title = item.find('a').text();
-                const pubDate = parseDate(item.find('.fr').text());
-                const link = item.find('a').attr('href');
+        const title = $item.find('.news_title').text();
+        const pubDate = parseDate($item.find('.news_date').text(), 'YYYY.MM.DD', 8);
+        const link = new URL($item.find('a.news_link').attr('href')!, 'http://www.cst.zju.edu.cn/').href;
 
-                return {
-                    title,
-                    pubDate,
-                    link,
-                };
-            })
-            .get()
-    );
+        return {
+            title,
+            pubDate,
+            link,
+        };
+    });
 }
 
 export const route: Route = {
@@ -48,20 +45,16 @@ export const route: Route = {
     maintainers: ['zwithz'],
     handler,
     description: `| 全部通知 | 招生信息 | 教务管理 | 论文管理 | 思政工作 | 评奖评优 | 实习就业 | 国际实习 | 国内合作科研 | 国际合作科研 | 校园服务 |
-  | -------- | -------- | -------- | -------- | -------- | -------- | -------- | -------- | ------------ | ------------ | -------- |
-  | 0        | 1        | 2        | 3        | 4        | 5        | 6        | 7        | 8            | 9            | 10       |
+| -------- | -------- | -------- | -------- | -------- | -------- | -------- | -------- | ------------ | ------------ | -------- |
+| 0        | 1        | 2        | 3        | 4        | 5        | 6        | 7        | 8            | 9            | 10       |
 
 #### 自定义聚合通知 {#zhe-jiang-da-xue-ruan-jian-xue-yuan-zi-ding-yi-ju-he-tong-zhi}`,
 };
 
 async function handler(ctx) {
     const id = ctx.req.param('id').split('+');
-    const tasks = id.map((id) => getPage(id));
-    const results = await Promise.all(tasks);
-    let items = [];
-    for (const result of results) {
-        items = [...items, ...result];
-    }
+    const results = await pMap(id, (id) => getPage(id), { concurrency: 3 });
+    const items = results.flat();
 
     return {
         title: '浙江大学软件学院通知',
