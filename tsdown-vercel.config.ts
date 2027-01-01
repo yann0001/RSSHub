@@ -11,5 +11,8 @@ export default defineConfig({
     // copy: [{ from: 'lib/assets', to: 'dist' }],
     deps: {
         onlyBundle: false,
+        // Both CommonJS packages load ESM dependencies that Vercel cannot require at runtime.
+        // Bundle each parser with its matching entities implementation.
+        alwaysBundle: ['sanitize-html', 'entities/decode', 'rss-parser', 'entities'],
     },
 });
