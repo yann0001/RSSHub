@@ -82,19 +82,11 @@ function vendorModulesPlugin(): TsdownPlugin {
     };
 }
 
-// header-generator requires these packages while it runs and reads its data files next to itself.
-// In the Worker the packages are only there when bundled, and the files are in /bundle (see `copy`).
+// The pnpm patch provides ESM imports for zod and @apify/validations.
+// The Worker still needs a static browserslist import and data files under /bundle.
 const headerGeneratorReplacements: Record<string, Array<[from: string, to: string]>> = {
-    'header-generator.js': [
-        ["require(fileURLToPath(import.meta.resolve('zod')))", 'zodModule'],
-        ["require('@apify/validations')", 'validationsModule'],
-        ['import.meta.dirname', "'/bundle'"],
-    ],
+    'header-generator.js': [['import.meta.dirname', "'/bundle'"]],
     'utils.js': [["require('browserslist')", 'browserslist']],
-};
-const headerGeneratorImports: Record<string, string> = {
-    'header-generator.js': "import * as zodModule from 'zod'; import * as validationsModule from '@apify/validations';",
-    'utils.js': "import browserslist from 'browserslist';",
 };
 
 function headerGeneratorPlugin(): TsdownPlugin {
@@ -113,7 +105,7 @@ function headerGeneratorPlugin(): TsdownPlugin {
                 }
                 result = result.replaceAll(from, () => to);
             }
-            return `${headerGeneratorImports[file]}\n${result}`;
+            return file === 'utils.js' ? `import browserslist from 'browserslist';\n${result}` : result;
         },
     };
 }
