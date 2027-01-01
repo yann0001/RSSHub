@@ -1,9 +1,6 @@
 name: Clean up PR cache
 
 on:
-    pull_request_target:
-        types:
-            - closed
     workflow_dispatch:
         inputs:
             pr_number:
@@ -23,12 +20,4 @@ jobs:
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   REPO: ${{ github.repository }}
-                  REF: refs/pull/${{ github.event.pull_request.number || inputs.pr_number }}/merge
-
-            - name: Delete caches of the PR branch
-              if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
-              run: gh cache delete --all --repo "$REPO" --ref "$REF" --succeed-on-no-caches
-              env:
-                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  REPO: ${{ github.repository }}
-                  REF: refs/heads/${{ github.event.pull_request.head.ref }}
+                  REF: refs/pull/${{ inputs.pr_number }}/merge

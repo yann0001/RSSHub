@@ -2,12 +2,13 @@ name: Semgrep
 
 # https://semgrep.dev/docs/semgrep-ci/sample-ci-configs/#sample-github-actions-configuration-file
 on:
-    pull_request_target:
+    pull_request:
         branches:
             - master
     push:
         branches:
             - master
+    workflow_dispatch:
     schedule:
         # random HH:MM to avoid a load spike on GitHub Actions at 00:00
         - cron: 21 20 * * *
@@ -16,24 +17,37 @@ on:
 # Every other run gets its own group per branch and commit, so a push to master is never cancelled or replaced.
 concurrency:
     group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     semgrep:
         name: Scan
         runs-on: ubuntu-latest
-        container:
-            image: returntocorp/semgrep
-        if: (github.triggering_actor != 'dependabot[bot]')
+        timeout-minutes: 20
         permissions:
+            contents: read
             security-events: write
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-            - run: semgrep ci --sarif > semgrep.sarif
-              env:
-                  SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
-            - name: Upload SARIF file for GitHub Advanced Security Dashboard
-              uses: github/codeql-action/upload-sarif@v4
               with:
-                  sarif_file: semgrep.sarif
-              if: always()
+                  persist-credentials: false
+            - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+              with:
+                  python-version: '3.12'
+            - name: Install Semgrep Community Edition
+              run: python -I -m pip install --disable-pip-version-check semgrep==1.190.0
+            - name: Scan with public rules and validate reports
+              run: |
+                  semgrep scan --oss-only --metrics=off --disable-version-check \
+                      --config p/typescript --config p/nodejs --config p/github-actions \
+                      --json --output "$RUNNER_TEMP/semgrep.json" \
+                      --sarif-output "$RUNNER_TEMP/semgrep.sarif" .
+                  jq -e '(.paths.scanned | length) > 0' "$RUNNER_TEMP/semgrep.json"
+                  jq -e '.version == "2.1.0" and (.runs | length) > 0 and all(.runs[]; .results | type == "array")' "$RUNNER_TEMP/semgrep.sarif"
+                  jq -r '"Semgrep CE scanned \(.paths.scanned | length) files, reported \(.results | length) findings and \(.errors | length) diagnostics."' "$RUNNER_TEMP/semgrep.json" >> "$GITHUB_STEP_SUMMARY"
+            - name: Upload Semgrep results to GitHub code scanning
+              uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+              with:
+                  sarif_file: ${{ runner.temp }}/semgrep.sarif
+                  category: semgrep-ce
+                  wait-for-processing: true
